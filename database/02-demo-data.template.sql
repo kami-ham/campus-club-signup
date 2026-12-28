@@ -16,6 +16,10 @@ INSERT INTO clubs (name, organizer_id)
 SELECT '校园阅读社', id FROM users WHERE username = 'organizer2'
 ON DUPLICATE KEY UPDATE id = clubs.id;
 
+INSERT INTO club_organizers (club_id, organizer_id)
+SELECT c.id, c.organizer_id FROM clubs c
+ON DUPLICATE KEY UPDATE club_id = club_organizers.club_id;
+
 SET @beijing_now = UTC_TIMESTAMP() + INTERVAL 8 HOUR;
 
 INSERT INTO activities (club_id, title, location, description, capacity, signup_deadline, starts_at)

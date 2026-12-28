@@ -109,14 +109,24 @@ public final class MainWindow extends JFrame {
         var account = new JTextField(22);
         var password = new JPasswordField(22);
         var login = Ui.button("登录", true);
+        var register = Ui.button("注册账号", false);
         form.add(title, formCell(0, 11, 16));
         addLoginField(form, "身份", role, 1);
         addLoginField(form, "账号", account, 3);
         addLoginField(form, "密码", password, 5);
-        form.add(login, formCell(7, 12, 0));
+        var buttons = new JPanel(new java.awt.GridLayout(1, 2, 10, 0));
+        buttons.setOpaque(false);
+        buttons.add(login);
+        buttons.add(register);
+        form.add(buttons, formCell(7, 12, 0));
         loginSide.add(form);
         card.add(loginSide);
         page.add(card, BorderLayout.CENTER);
+        register.addActionListener(event -> {
+            if (!busy) {
+                new RegisterDialog(this, auth).setVisible(true);
+            }
+        });
         login.addActionListener(event -> {
             if (busy) {
                 return;

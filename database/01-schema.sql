@@ -16,6 +16,14 @@ CREATE TABLE IF NOT EXISTS clubs (
     FOREIGN KEY (organizer_id) REFERENCES users(id)
 ) ENGINE = InnoDB;
 
+CREATE TABLE IF NOT EXISTS club_organizers (
+    club_id BIGINT NOT NULL,
+    organizer_id BIGINT NOT NULL,
+    PRIMARY KEY (club_id, organizer_id),
+    FOREIGN KEY (club_id) REFERENCES clubs(id),
+    FOREIGN KEY (organizer_id) REFERENCES users(id)
+) ENGINE = InnoDB;
+
 CREATE TABLE IF NOT EXISTS activities (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     club_id BIGINT NOT NULL,

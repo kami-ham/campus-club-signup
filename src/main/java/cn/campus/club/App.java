@@ -31,7 +31,8 @@ public final class App {
                 Database database = Database.load(config);
                 var clock = Clock.system(ZoneId.of("Asia/Shanghai"));
                 var activityDao = new ActivityDao(database);
-                new MainWindow(new AuthService(new UserDao(database)), new ActivityService(activityDao, clock),
+                new MainWindow(new AuthService(database, new UserDao(database), activityDao),
+                        new ActivityService(activityDao, clock),
                         new RegistrationService(database, activityDao, new RegistrationDao(database), clock), clock)
                         .setVisible(true);
             } catch (IOException exception) {

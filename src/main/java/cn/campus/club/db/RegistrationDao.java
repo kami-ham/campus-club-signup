@@ -24,9 +24,10 @@ public record RegistrationDao(Database database) {
     public List<Registration> roster(long activityId, long organizerId) throws SQLException {
         return details("""
                  JOIN clubs c ON a.club_id = c.id
-                 WHERE r.activity_id = ? AND c.organizer_id = ? AND r.status <> 'CANCELLED'
+                 JOIN club_organizers o ON o.club_id = c.id AND o.organizer_id = ?
+                 WHERE r.activity_id = ? AND r.status <> 'CANCELLED'
                  ORDER BY r.status, r.id
-                """, activityId, organizerId);
+                """, organizerId, activityId);
     }
 
     private List<Registration> details(String filter, long... ids) throws SQLException {

@@ -44,7 +44,7 @@ public final class MySqlVerification {
         this.database = database;
         activityDao = new ActivityDao(database);
         registrationDao = new RegistrationDao(database);
-        auth = new AuthService(new UserDao(database));
+        auth = new AuthService(database, new UserDao(database), activityDao);
         activities = new ActivityService(activityDao, openClock);
         registrations = new RegistrationService(database, activityDao, registrationDao, openClock);
     }
