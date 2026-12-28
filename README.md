@@ -84,11 +84,12 @@ java -cp "target\test-classes;target\club-signup-1.0.0.jar" cn.campus.club.MySql
 
 ## 插画来源
 
-登录页插画使用 Codex 内置生图功能生成。源图随工程保存在 `src/main/resources/images/campus-club-fair.png`。
+登录页封面插画由即梦 AI 生成，已裁去底部水印及多余留白，画幅为 1344×1400，源文件保存在 `src/main/resources/images/campus-club-fair.png`。
 
-<details>
-<summary>查看生图提示词</summary>
+## 界面品牌元素
 
-> Use case: illustration-story. Create a polished landscape editorial illustration asset for the image side of a Chinese university club activity desktop application's login screen. Scene: students arranging a small campus club fair under trees in a university courtyard, with a camera, a book, and a folding table. Stylish hand-drawn print illustration, subtle paper grain, confident flat shapes, sophisticated and friendly, clear visual hierarchy. Deep ink evergreen #142F2B, pine #225A46, pale sage #DCE9DF, warm cream #F5F0E2, selective muted terracotta accents. Strong simple grouped foreground subjects, subjects visible within center 65 percent so the image can crop at the edges; subtle architecture and trees fill frame. Balanced scene suited to 550 by 470 crop. Edge-to-edge image, no frames, no lettering, no numbers, no emblems or logos, no watermarks, no fake UI.
+界面配色取自南京信息工程大学《视觉识别系统（VI系统）管理手册》：标准色为南信大蓝 `#00679C`、深邃黑 `#000000`，辅助色为科技蓝 `#2660AD`、能源绿 `#317E70`、天空蓝 `#65AADD`、威严红 `#A72126`、活力黄 `#EAC342`。桌面界面的具体取值见 `src/main/java/cn/campus/club/ui/Ui.java`。
 
-</details>
+顶部栏云纹水印取自该手册的辅助图形（一），去除底色并转为白色透明图后，以低透明度用作装饰，文件位于 `src/main/resources/images/nuist-cloud.png`。
+
+登录页右侧和各功能页面的浅色背景、表格留白处使用同一套手册的校徽图和云纹，去除底色并转为南信大蓝透明水印后叠加，文件位于 `src/main/resources/images/nuist-emblem.png` 和 `src/main/resources/images/nuist-cloud-brand.png`。
