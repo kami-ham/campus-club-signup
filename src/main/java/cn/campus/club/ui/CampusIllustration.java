@@ -9,11 +9,13 @@ import javax.imageio.ImageIO;
 import javax.swing.JPanel;
 
 final class CampusIllustration extends JPanel {
+    // 登录页封面插画：按 cover 方式等比铺满左栏并居中裁剪，
+    // 替换时直接覆盖 src/main/resources/images/campus-club-fair.png 即可。
     private static final BufferedImage IMAGE = load();
 
     CampusIllustration() {
-        setBackground(Ui.PINE);
-        getAccessibleContext().setAccessibleName("学生在校园布置社团活动摊位的插画");
+        setBackground(Ui.BRAND);
+        getAccessibleContext().setAccessibleName("登录页封面插画");
     }
 
     @Override protected void paintComponent(Graphics graphics) {

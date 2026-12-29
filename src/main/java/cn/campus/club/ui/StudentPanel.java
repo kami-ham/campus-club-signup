@@ -211,7 +211,7 @@ final class StudentPanel extends JPanel {
 
         @Override protected void paintTabBackground(Graphics graphics, int placement, int index,
                 int x, int y, int width, int height, boolean selected) {
-            graphics.setColor(selected ? Ui.SAGE : Ui.PAGE);
+            graphics.setColor(selected ? Ui.TINT : Ui.PAGE);
             graphics.fillRoundRect(x, y, width, height, 10, 10);
         }
 

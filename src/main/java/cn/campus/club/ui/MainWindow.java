@@ -8,6 +8,7 @@ import cn.campus.club.service.RegistrationService;
 import cn.campus.club.service.RuleViolation;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -23,6 +24,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -41,7 +44,7 @@ public final class MainWindow extends JFrame {
     private final Clock clock;
     private final JPanel body = new JPanel(new BorderLayout());
     private final JLabel session = new JLabel();
-    private final JLabel message = Ui.note("请登录");
+    private final JLabel message = Ui.note("");
     private final JButton logout = Ui.button("退出登录", false);
     private boolean busy;
 
@@ -73,13 +76,23 @@ public final class MainWindow extends JFrame {
     }
 
     private JPanel header() {
-        var header = new JPanel(new BorderLayout(14, 0));
-        header.setBackground(Ui.INK);
-        header.setBorder(BorderFactory.createEmptyBorder(12, 25, 12, 25));
+        var header = new HeaderPanel();
+        header.setBorder(BorderFactory.createEmptyBorder(8, 25, 8, 25));
+        var brand = new JPanel();
+        brand.setOpaque(false);
+        brand.setLayout(new BoxLayout(brand, BoxLayout.Y_AXIS));
+        var university = new JLabel("南京信息工程大学");
+        university.setForeground(Ui.ON_BRAND_MUTED);
+        university.setFont(university.getFont().deriveFont(Font.PLAIN, 12f));
+        university.setAlignmentX(Component.LEFT_ALIGNMENT);
         var title = new JLabel(SYSTEM_TITLE);
         title.setForeground(Color.WHITE);
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 21f));
-        header.add(title, BorderLayout.WEST);
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 20f));
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        brand.add(university);
+        brand.add(Box.createVerticalStrut(1));
+        brand.add(title);
+        header.add(brand, BorderLayout.WEST);
         session.setForeground(Color.WHITE);
         header.add(Ui.actions(session, logout), BorderLayout.EAST);
         return header;
@@ -88,14 +101,13 @@ public final class MainWindow extends JFrame {
     private void loginPage() {
         session.setText("");
         logout.setVisible(false);
-        setMessage("请输入账号和密码。", false);
+        setMessage("", false);
         var page = Ui.page(0);
         page.setBorder(BorderFactory.createEmptyBorder(26, 36, 16, 36));
         var card = new JPanel(new GridLayout(1, 2));
         card.setBorder(BorderFactory.createLineBorder(Ui.LINE));
         card.add(new CampusIllustration());
-        var loginSide = new JPanel(new GridBagLayout());
-        loginSide.setBackground(Ui.PAPER);
+        var loginSide = new BrandPanel(new GridBagLayout(), Ui.PAPER, 0.12f, 0.10f);
         var form = new JPanel(new GridBagLayout());
         form.setOpaque(false);
         var title = Ui.heading("账号登录");
@@ -179,7 +191,7 @@ public final class MainWindow extends JFrame {
     }
 
     void setMessage(String text, boolean error) {
-        message.setForeground(error ? new Color(156, 44, 39) : Ui.MUTED);
+        message.setForeground(error ? Ui.ERROR : Ui.MUTED);
         message.setText(text);
     }
 

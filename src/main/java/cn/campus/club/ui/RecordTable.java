@@ -1,9 +1,10 @@
 package cn.campus.club.ui;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -39,7 +40,7 @@ final class RecordTable<T> extends JTable {
         setShowVerticalLines(false);
         setGridColor(Ui.LINE);
         setBackground(Ui.PAPER);
-        setSelectionBackground(Ui.SAGE);
+        setSelectionBackground(Ui.TINT);
         setSelectionForeground(Ui.INK);
         getTableHeader().setPreferredSize(new Dimension(0, 38));
         getTableHeader().setReorderingAllowed(false);
@@ -52,7 +53,7 @@ final class RecordTable<T> extends JTable {
                 if (!keys.isEmpty() && keys.get(0).getColumn() == modelColumn) {
                     setText(getText() + (keys.get(0).getSortOrder() == SortOrder.DESCENDING ? " ↓" : " ↑"));
                 }
-                setBackground(Ui.SAGE);
+                setBackground(Ui.TINT);
                 setForeground(Ui.INK);
                 setFont(table.getFont().deriveFont(Font.BOLD));
                 setHorizontalAlignment(table.getColumnClass(modelColumn) == Integer.class ? JLabel.CENTER : JLabel.LEADING);
@@ -63,23 +64,46 @@ final class RecordTable<T> extends JTable {
         getTableHeader().setDefaultRenderer(header);
     }
 
+    @Override public void paint(Graphics graphics) {
+        super.paint(graphics);
+        int used = getRowCount() * getRowHeight();
+        int remaining = getHeight() - used;
+        if (remaining < 96) {
+            return;
+        }
+        int size = Math.min(200, Math.min(remaining - 24, getWidth() - 40));
+        if (size < 72) {
+            return;
+        }
+        var g = (Graphics2D) graphics.create();
+        g.clipRect(0, used, getWidth(), remaining);
+        int cloudHeight = Math.min(110, remaining - 20);
+        if (cloudHeight >= 56) {
+            int cloudWidth = Math.round(cloudHeight * 372f / 240f);
+            BrandPanel.drawCloud(g, 18, used + (remaining - cloudHeight) / 2, cloudWidth, cloudHeight, 0.07f);
+        }
+        BrandPanel.drawEmblem(g, getWidth() - size - 20, getHeight() - size - 14, size, 0.09f);
+        g.dispose();
+    }
+
     @Override public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
         var view = super.prepareRenderer(renderer, row, column);
         if (view instanceof JLabel cell) {
             var padding = BorderFactory.createEmptyBorder(0, 12, 0, 7);
             cell.setBorder(hasFocus() && isCellSelected(row, column)
-                    ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, Ui.PINE), padding)
+                    ? BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, Ui.BRAND), padding)
                     : padding);
             cell.setToolTipText(cell.getText());
             cell.setHorizontalAlignment(getValueAt(row, column) instanceof Number ? JLabel.CENTER : JLabel.LEADING);
             if (isRowSelected(row)) {
-                cell.setBackground(Ui.SAGE);
+                cell.setBackground(Ui.TINT);
                 cell.setForeground(Ui.INK);
             } else {
-                cell.setBackground(row % 2 == 0 ? Ui.PAPER : new Color(248, 249, 243));
+                cell.setBackground(row % 2 == 0 ? Ui.PAPER : Ui.ALT_ROW);
                 cell.setForeground(switch (cell.getText()) {
-                    case "报名成功", "报名中" -> Ui.PINE;
-                    case "候补中", "可候补" -> new Color(133, 77, 27);
+                    case "报名成功" -> Ui.ENERGY_GREEN;
+                    case "报名中" -> Ui.BRAND;
+                    case "候补中", "可候补" -> Ui.WAIT;
                     case "已取消", "报名截止", "已开始" -> Ui.MUTED;
                     default -> Ui.INK;
                 });
