@@ -9,7 +9,9 @@ import java.awt.BorderLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -18,6 +20,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
+import javax.swing.SwingWorker;
 
 final class RegisterDialog extends JDialog {
     private final JComboBox<String> role = new JComboBox<>(new String[]{"学生", "负责人"});
@@ -25,16 +28,23 @@ final class RegisterDialog extends JDialog {
     private final JTextField displayName = new JTextField(22);
     private final JPasswordField password = new JPasswordField(22);
     private final JPasswordField confirm = new JPasswordField(22);
-    private final JComboBox<String> clubMode = new JComboBox<>(new String[]{"新建社团", "加入已有社团"});
+    private final JComboBox<String> clubMode = new JComboBox<>(new String[]{"新建社团", "申请加入已有社团"});
     private final JTextField newClub = new JTextField(22);
     private final JComboBox<Club> existingClub = new JComboBox<>();
     private final JLabel clubModeLabel = new JLabel("社团");
     private final JLabel clubNameLabel = new JLabel("社团名称");
     private final JLabel existingClubLabel = new JLabel("选择社团");
     private final JLabel error = Ui.note("填写信息完成注册。");
+    private final JButton register = Ui.button("注册", true);
+    private final JButton cancel = Ui.button("返回", false);
+    private final AuthService auth;
+    private boolean loading;
+    record Result(String username, Role role, String message) {}
+    private Result result;
 
     RegisterDialog(MainWindow owner, AuthService auth) {
         super(owner, "注册账号", true);
+        this.auth = auth;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         var page = Ui.page(8);
         JPanel fields = new ScrollableForm();
@@ -53,22 +63,10 @@ final class RegisterDialog extends JDialog {
         scroll.setBorder(null);
         scroll.setHorizontalScrollBarPolicy(javax.swing.JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.getViewport().setBackground(Ui.PAPER);
-        scroll.setPreferredSize(new java.awt.Dimension(380, 320));
+        scroll.setPreferredSize(new java.awt.Dimension(425, 355));
         page.add(scroll, BorderLayout.CENTER);
 
-        List<Club> clubs;
-        try {
-            clubs = auth.activities().allClubs();
-        } catch (java.sql.SQLException exception) {
-            clubs = List.of();
-        }
-        for (var club : clubs) {
-            existingClub.addItem(club);
-        }
-
-        var register = Ui.button("注册", true);
-        var cancel = Ui.button("返回", false);
-        register.addActionListener(event -> submit(auth, register));
+        register.addActionListener(event -> submit());
         cancel.addActionListener(event -> dispose());
         page.add(Ui.actions(register, cancel), BorderLayout.SOUTH);
         setContentPane(page);
@@ -83,65 +81,138 @@ final class RegisterDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
-    private void updateClubVisibility() {
-        boolean organizer = role.getSelectedIndex() == 1;
-        clubModeLabel.setVisible(organizer);
-        clubMode.setVisible(organizer);
-        boolean newMode = clubMode.getSelectedIndex() == 0;
-        clubNameLabel.setVisible(organizer && newMode);
-        newClub.setVisible(organizer && newMode);
-        existingClubLabel.setVisible(organizer && !newMode);
-        existingClub.setVisible(organizer && !newMode);
+    Result result() {
+        return result;
     }
 
-    private void submit(AuthService auth, JButton register) {
-        String name = username.getText().strip();
-        String display = displayName.getText().strip();
-        char[] secret = password.getPassword();
-        char[] again = confirm.getPassword();
-        try {
-            if (name.isEmpty() || display.isEmpty() || secret.length == 0) {
-                error.setText("请填写账号、姓名和密码。");
-                return;
+    private void updateClubVisibility() {
+        boolean organizer = role.getSelectedIndex() == 1;
+        boolean joining = organizer && clubMode.getSelectedIndex() == 1;
+        clubModeLabel.setVisible(organizer);
+        clubMode.setVisible(organizer);
+        clubNameLabel.setVisible(organizer && !joining);
+        newClub.setVisible(organizer && !joining);
+        existingClubLabel.setVisible(joining);
+        existingClub.setVisible(joining);
+        register.setEnabled(!joining || !loading);
+        note(joining ? "申请须经社团原负责人同意后才能管理活动。" : "填写信息完成注册。", false);
+        if (joining && existingClub.getItemCount() == 0 && !loading) {
+            loadClubs();
+        }
+    }
+
+    private void loadClubs() {
+        loading = true;
+        register.setEnabled(false);
+        note("正在读取社团…", false);
+        new SwingWorker<List<Club>, Void>() {
+            @Override protected List<Club> doInBackground() throws Exception {
+                return auth.availableClubs();
             }
-            if (!java.util.Arrays.equals(secret, again)) {
-                error.setText("两次输入的密码不一致。");
-                return;
-            }
-            Role selected = role.getSelectedIndex() == 0 ? Role.STUDENT : Role.ORGANIZER;
-            ClubChoice club = null;
-            if (selected == Role.ORGANIZER) {
-                if (clubMode.getSelectedIndex() == 0) {
-                    if (newClub.getText().isBlank()) {
-                        error.setText("请填写社团名称。");
-                        return;
+
+            @Override protected void done() {
+                loading = false;
+                if (!isDisplayable()) {
+                    return;
+                }
+                try {
+                    for (var club : get()) {
+                        existingClub.addItem(club);
                     }
-                    club = ClubChoice.createNew(newClub.getText());
-                } else {
-                    var existing = (Club) existingClub.getSelectedItem();
-                    if (existing == null) {
-                        error.setText("暂无社团可选择，请改为新建社团。");
-                        return;
+                    if (existingClub.isVisible()) {
+                        boolean empty = existingClub.getItemCount() == 0;
+                        note(empty ? "暂无社团可选择，请改为新建社团。" : "申请须经社团原负责人同意后才能管理活动。", empty);
                     }
-                    club = ClubChoice.joinExisting(existing.id());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException exception) {
+                    if (existingClub.isVisible()) {
+                        note("社团读取失败，请检查数据库后重试。", true);
+                    }
+                }
+                if (existingClub.isVisible()) {
+                    register.setEnabled(true);
                 }
             }
-            try {
-                auth.register(name, display, secret, selected, club);
-                error.setText("注册成功，请使用该账号登录。");
-                error.setForeground(Ui.PINE);
-                register.setEnabled(false);
-            } catch (RuleViolation violation) {
-                error.setText(violation.getMessage());
-                error.setForeground(new java.awt.Color(156, 44, 39));
-            } catch (java.sql.SQLException exception) {
-                error.setText("数据库操作失败，请检查 MySQL 连接后重试。");
-                error.setForeground(new java.awt.Color(156, 44, 39));
-            }
-        } finally {
-            java.util.Arrays.fill(secret, '\0');
-            java.util.Arrays.fill(again, '\0');
+        }.execute();
+    }
+
+    private void submit() {
+        String name = username.getText().strip();
+        String display = displayName.getText().strip();
+        Role selected = role.getSelectedIndex() == 0 ? Role.STUDENT : Role.ORGANIZER;
+        boolean joining = selected == Role.ORGANIZER && clubMode.getSelectedIndex() == 1;
+        if (name.isEmpty() || display.isEmpty()) {
+            note("请填写账号和姓名。", true);
+            return;
         }
+        if (joining && existingClub.getSelectedItem() == null) {
+            if (!loading) {
+                loadClubs();
+            }
+            return;
+        }
+        ClubChoice club = selected == Role.STUDENT ? null : joining
+                ? ClubChoice.joinExisting(((Club) existingClub.getSelectedItem()).id())
+                : ClubChoice.createNew(newClub.getText());
+
+        char[] secret = password.getPassword();
+        char[] again = confirm.getPassword();
+        boolean same = Arrays.equals(secret, again);
+        Arrays.fill(again, '\0');
+        if (!same) {
+            Arrays.fill(secret, '\0');
+            note("两次输入的密码不一致。", true);
+            return;
+        }
+        setSubmitting(true);
+        note("正在注册…", false);
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws Exception {
+                try {
+                    auth.register(name, display, secret, selected, club);
+                    return null;
+                } finally {
+                    Arrays.fill(secret, '\0');
+                }
+            }
+
+            @Override protected void done() {
+                try {
+                    get();
+                    result = new Result(name, selected, joining ? "注册成功，申请已提交，待社团原负责人审核后即可管理活动。"
+                            : "注册成功，请输入密码登录。");
+                    dispose();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    note("操作已中断，请先确认注册结果。", true);
+                } catch (ExecutionException exception) {
+                    note(exception.getCause() instanceof RuleViolation violation ? violation.getMessage()
+                            : "注册失败，请检查数据库连接和建表脚本。", true);
+                } finally {
+                    setSubmitting(false);
+                }
+            }
+        }.execute();
+    }
+
+    private void note(String text, boolean failed) {
+        error.setForeground(failed ? Ui.ERROR : Ui.MUTED);
+        error.setText(text);
+    }
+
+    private void setSubmitting(boolean submitting) {
+        setDefaultCloseOperation(submitting ? DO_NOTHING_ON_CLOSE : DISPOSE_ON_CLOSE);
+        for (var field : List.of(role, username, displayName, password, confirm, clubMode, newClub,
+                existingClub, register, cancel)) {
+            field.setEnabled(!submitting);
+        }
+    }
+
+    @Override public void dispose() {
+        password.setText("");
+        confirm.setText("");
+        super.dispose();
     }
 
     private static void addField(JPanel fields, String name, JComponent component, int row) {

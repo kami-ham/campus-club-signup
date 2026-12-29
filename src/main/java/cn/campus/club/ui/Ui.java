@@ -21,6 +21,7 @@ import javax.swing.JScrollPane;
 
 final class Ui {
     static final Color INK = new Color(20, 47, 43);
+    static final Color ERROR = new Color(156, 44, 39);
     static final Color MUTED = new Color(73, 94, 85);
     static final Color PAGE = new Color(246, 245, 237);
     static final Color LINE = new Color(219, 226, 214);

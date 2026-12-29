@@ -3,6 +3,7 @@ package cn.campus.club.db;
 import cn.campus.club.model.Models.Activity;
 import cn.campus.club.model.Models.Club;
 import cn.campus.club.model.Models.NewActivity;
+import cn.campus.club.model.Models.OrganizerRequest;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 public record ActivityDao(Database database) {
-    public record LockedActivity(long clubId, long organizerId, int capacity, LocalDateTime deadline,
+    public record LockedActivity(long clubId, int capacity, LocalDateTime deadline,
                                  LocalDateTime start) {}
 
     public boolean isOrganizer(Connection connection, long clubId, long organizerId) throws SQLException {
@@ -124,6 +125,67 @@ public record ActivityDao(Database database) {
         }
     }
 
+    public boolean requestAccess(Connection connection, long clubId, long applicantId) throws SQLException {
+        try (var insert = connection.prepareStatement("""
+                INSERT INTO club_organizer_requests (club_id, applicant_id)
+                SELECT id, ? FROM clubs WHERE id = ?
+                """)) {
+            insert.setLong(1, applicantId);
+            insert.setLong(2, clubId);
+            return insert.executeUpdate() == 1;
+        }
+    }
+
+    public List<OrganizerRequest> pendingRequests(long ownerId) throws SQLException {
+        try (var connection = database.connect();
+             var query = connection.prepareStatement("""
+                     SELECT c.id, c.name, u.id AS applicant_id, u.username, u.display_name
+                     FROM club_organizer_requests r
+                     JOIN clubs c ON c.id = r.club_id
+                     JOIN users u ON u.id = r.applicant_id
+                     WHERE c.organizer_id = ? AND r.status = 'PENDING'
+                     ORDER BY c.name, u.id
+                     """)) {
+            query.setLong(1, ownerId);
+            try (var rows = query.executeQuery()) {
+                var requests = new ArrayList<OrganizerRequest>();
+                while (rows.next()) {
+                    requests.add(new OrganizerRequest(rows.getLong("id"), rows.getString("name"),
+                            rows.getLong("applicant_id"), rows.getString("username"), rows.getString("display_name")));
+                }
+                return requests;
+            }
+        }
+    }
+
+    public boolean reviewRequest(long ownerId, long clubId, long applicantId, boolean approve) throws SQLException {
+        // 仅原负责人可审核。条件更新保证同一份申请只处理一次，授权与审核一起提交。
+        try (var connection = database.connect();
+             var update = connection.prepareStatement("""
+                     UPDATE club_organizer_requests r JOIN clubs c ON c.id = r.club_id
+                     SET r.status = ?
+                     WHERE r.club_id = ? AND r.applicant_id = ?
+                       AND c.organizer_id = ? AND r.status = 'PENDING'
+                     """)) {
+            update.setString(1, approve ? "APPROVED" : "REJECTED");
+            update.setLong(2, clubId);
+            update.setLong(3, applicantId);
+            update.setLong(4, ownerId);
+            connection.setAutoCommit(false);
+            try {
+                boolean reviewed = update.executeUpdate() == 1;
+                if (reviewed && approve) {
+                    addOrganizer(connection, clubId, applicantId);
+                }
+                connection.commit();
+                return reviewed;
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            }
+        }
+    }
+
     public Optional<Long> publish(long organizerId, NewActivity activity) throws SQLException {
         try (var connection = database.connect();
              var insert = connection.prepareStatement("""
@@ -154,8 +216,8 @@ public record ActivityDao(Database database) {
 
     public Optional<LockedActivity> lock(Connection connection, long activityId) throws SQLException {
         try (var query = connection.prepareStatement("""
-                SELECT a.club_id, a.capacity, a.signup_deadline, a.starts_at, c.organizer_id
-                FROM activities a JOIN clubs c ON a.club_id = c.id
+                SELECT a.club_id, a.capacity, a.signup_deadline, a.starts_at
+                FROM activities a
                 WHERE a.id = ? FOR UPDATE OF a
                 """)) {
             query.setLong(1, activityId);
@@ -163,7 +225,7 @@ public record ActivityDao(Database database) {
                 if (!rows.next()) {
                     return Optional.empty();
                 }
-                return Optional.of(new LockedActivity(rows.getLong("club_id"), rows.getLong("organizer_id"),
+                return Optional.of(new LockedActivity(rows.getLong("club_id"),
                         rows.getInt("capacity"),
                         rows.getObject("signup_deadline", LocalDateTime.class),
                         rows.getObject("starts_at", LocalDateTime.class)));

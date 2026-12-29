@@ -23,6 +23,13 @@ public final class Models {
 
     public record User(long id, String displayName, Role role) {}
 
+    public record OrganizerRequest(long clubId, String clubName, long applicantId,
+                                   String username, String displayName) {
+        @Override public String toString() {
+            return "申请 #" + applicantId + "   " + username + "   ·   " + clubName;
+        }
+    }
+
     public record Club(long id, String name) {
         @Override public String toString() {
             return name;

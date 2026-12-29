@@ -6,10 +6,12 @@ import cn.campus.club.db.RegistrationDao;
 import cn.campus.club.db.UserDao;
 import cn.campus.club.model.Models.NewActivity;
 import cn.campus.club.model.Models.Registration;
+import cn.campus.club.model.Models.Role;
 import cn.campus.club.model.Models.Status;
 import cn.campus.club.model.Models.User;
 import cn.campus.club.service.ActivityService;
 import cn.campus.club.service.AuthService;
+import cn.campus.club.service.AuthService.ClubChoice;
 import cn.campus.club.service.RegistrationService;
 import cn.campus.club.service.RuleViolation;
 import java.nio.file.Path;
@@ -36,6 +38,8 @@ public final class MySqlVerification {
     private final ActivityDao activityDao;
     private final RegistrationDao registrationDao;
     private final List<Long> created = new ArrayList<>();
+    private final List<Long> createdUsers = new ArrayList<>();
+    private final String testPassword = UUID.randomUUID().toString();
     private final String label = "联调-" + UUID.randomUUID().toString().substring(0, 8);
     private final LocalDateTime deadline = LocalDateTime.now(openClock).plusHours(1).withNano(0);
     private final LocalDateTime start = deadline.plusHours(1);
@@ -68,6 +72,7 @@ public final class MySqlVerification {
         User studentB = demoUser("student2");
         User studentC = demoUser("student3");
         rejected(() -> auth.login("student1", "wrong password".toCharArray()), "wrong password");
+        verifyAccounts(outsider);
         long club = activities.clubs(organizer).get(0).id();
         rejected(() -> activities.publish(outsider, form(club, "-unauthorized", 1)), "club ownership");
         rejected(() -> activities.publish(studentA, form(club, "-role", 1)), "student cannot publish");
@@ -119,6 +124,59 @@ public final class MySqlVerification {
                 "check-in persists across service instances");
         System.out.println("PASS: deadline boundaries, check-in eligibility, repeat check-in and statistics");
         verifyConcurrency(organizer, studentA, studentB, studentC, club);
+    }
+
+    private User register(String suffix, Role role, ClubChoice choice) throws SQLException {
+        String name = label + suffix;
+        User user = auth.register(name, name, testPassword.toCharArray(), role, choice);
+        createdUsers.add(user.id());
+        require(auth.login(name, testPassword.toCharArray(), role).equals(user), "new account login");
+        return user;
+    }
+
+    private void verifyAccounts(User outsider) throws Exception {
+        var student = register("-student", Role.STUDENT, null);
+        var owner = register("-owner", Role.ORGANIZER, ClubChoice.createNew(label));
+        long club = activities.clubs(owner).get(0).id();
+        var choice = ClubChoice.joinExisting(club);
+        rejected(() -> auth.login(label + "-student", testPassword.toCharArray(), Role.ORGANIZER), "student role");
+        rejected(() -> auth.login(label + "-owner", testPassword.toCharArray(), Role.STUDENT), "organizer role");
+        rejected(() -> register("-student", Role.STUDENT, null), "duplicate username");
+        rejected(() -> register("-bad", Role.STUDENT, choice), "student cannot request ownership");
+        rejected(() -> register("-bad", Role.ORGANIZER, null), "missing club");
+        rejected(() -> register("-bad", Role.ORGANIZER, ClubChoice.createNew(label)), "duplicate club name");
+        rejected(() -> register("-bad", Role.ORGANIZER, ClubChoice.joinExisting(-1)), "unknown club");
+        require(auth.users().find(label + "-bad").isEmpty(), "failed club creation or selection rolls back user");
+        System.out.println("PASS: student and organizer registration, role selection, duplicate and failed registration");
+
+        long activity = publish(owner, form(club, "-授权", 1));
+        registrations.signUp(student, activity);
+        long registration = record(owner, activity, student).id();
+        var started = new RegistrationService(database, activityDao, registrationDao, clockAt(start));
+        var applicant = register("-applicant", Role.ORGANIZER, choice);
+        var request = activities.pendingRequests(owner).get(0);
+        require(request.applicantId() == applicant.id() && request.clubId() == club, "request sent to owner");
+        require(activities.pendingRequests(applicant).isEmpty(), "applicant cannot list requests");
+        rejected(() -> activities.review(applicant, request, true), "self approval");
+        rejected(() -> activities.review(outsider, request, true), "other club approval");
+        rejected(() -> activities.review(student, request, true), "student approval");
+        require(activities.clubs(applicant).isEmpty() && activities.managed(applicant).isEmpty(), "pending access");
+        rejected(() -> activities.publish(applicant, form(club, "-pending", 1)), "pending publication");
+        require(registrations.roster(applicant, activity).isEmpty(), "pending roster access");
+        rejected(() -> started.checkIn(applicant, activity, registration), "pending check-in");
+        activities.review(owner, request, true);
+        rejected(() -> activities.review(owner, request, false), "repeated review");
+        require(record(applicant, activity, student).id() == registration, "approved roster access");
+        started.checkIn(applicant, activity, registration);
+        long shared = publish(applicant, form(club, "-共同管理", 1));
+        require(activities.managed(owner).stream().anyMatch(a -> a.id() == shared), "co-managed publication");
+        var denied = register("-denied", Role.ORGANIZER, choice);
+        var second = activities.pendingRequests(owner).get(0);
+        rejected(() -> activities.review(applicant, second, true), "only original owner reviews");
+        activities.review(owner, second, false);
+        rejected(() -> activities.review(owner, second, true), "cannot approve a rejected request twice");
+        require(activities.clubs(denied).isEmpty() && activities.pendingRequests(owner).isEmpty(), "rejection");
+        System.out.println("PASS: pending, approved and rejected requests, shared management and owner-only review");
     }
 
     private void verifyConcurrency(User organizer, User studentA, User studentB, User studentC, long club)
@@ -209,7 +267,7 @@ public final class MySqlVerification {
     }
 
     private void cleanUp() throws SQLException {
-        if (created.isEmpty()) {
+        if (created.isEmpty() && createdUsers.isEmpty()) {
             return;
         }
         try (var connection = database.connect();
@@ -221,6 +279,16 @@ public final class MySqlVerification {
                 registrations.executeUpdate();
                 activities.setLong(1, id);
                 activities.executeUpdate();
+            }
+            for (String sql : List.of("DELETE FROM club_organizer_requests WHERE applicant_id = ?",
+                    "DELETE FROM club_organizers WHERE organizer_id = ?",
+                    "DELETE FROM clubs WHERE organizer_id = ?", "DELETE FROM users WHERE id = ?")) {
+                try (var delete = connection.prepareStatement(sql)) {
+                    for (long id : createdUsers) {
+                        delete.setLong(1, id);
+                        delete.executeUpdate();
+                    }
+                }
             }
             connection.commit();
         }

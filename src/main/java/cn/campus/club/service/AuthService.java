@@ -3,13 +3,15 @@ package cn.campus.club.service;
 import cn.campus.club.db.ActivityDao;
 import cn.campus.club.db.Database;
 import cn.campus.club.db.UserDao;
-import cn.campus.club.model.Models;
+import cn.campus.club.model.Models.Club;
+import cn.campus.club.model.Models.Role;
 import cn.campus.club.model.Models.User;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HexFormat;
+import java.util.List;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
@@ -36,7 +38,19 @@ public record AuthService(Database database, UserDao users, ActivityDao activiti
         return credentials.orElseThrow().user();
     }
 
-    public User register(String username, String displayName, char[] password, Models.Role role,
+    public User login(String username, char[] password, Role selected) throws SQLException {
+        User user = login(username, password);
+        if (user.role() != selected) {
+            throw new RuleViolation("该账号不属于所选的登录身份。");
+        }
+        return user;
+    }
+
+    public List<Club> availableClubs() throws SQLException {
+        return activities.allClubs();
+    }
+
+    public User register(String username, String displayName, char[] password, Role role,
                          ClubChoice club) throws SQLException {
         String name = username.strip();
         String display = displayName.strip();
@@ -49,65 +63,74 @@ public record AuthService(Database database, UserDao users, ActivityDao activiti
         if (password.length < 6 || password.length > 64) {
             throw new RuleViolation("密码长度须在 6 至 64 个字符之间。");
         }
-        if (role == Models.Role.ORGANIZER && club == null) {
-            throw new RuleViolation("负责人注册须关联社团。");
+        if (role == null || (role == Role.STUDENT && club != null)) {
+            throw new RuleViolation("请选择正确的注册身份。");
         }
-        if (role == Models.Role.ORGANIZER && club.newClubName() != null) {
+        if (role == Role.ORGANIZER && (club == null || (club.clubId() == null) == (club.newClubName() == null))) {
+            throw new RuleViolation("负责人注册须选择新建社团或申请加入已有社团。");
+        }
+        if (club != null && club.newClubName() != null) {
             String clubName = club.newClubName().strip();
             if (clubName.isEmpty() || clubName.codePointCount(0, clubName.length()) > 60) {
                 throw new RuleViolation("社团名称须填写且最多 60 个字符。");
             }
+            checkPlainText(clubName);
         }
-        if (users.exists(name)) {
-            throw new RuleViolation("该账号已被注册。");
-        }
+        checkPlainText(name);
+        checkPlainText(display);
+        String passwordHash = hash(password);
         try (var connection = database.connect()) {
             connection.setAutoCommit(false);
             try {
-                long userId = insertUser(connection, name, display, hash(password), role);
-                if (role == Models.Role.ORGANIZER) {
-                    long clubId;
-                    if (club.newClubName() != null) {
-                        clubId = activities.createClub(connection, club.newClubName().strip(), userId);
-                    } else {
-                        clubId = club.clubId();
+                long userId;
+                try {
+                    userId = users.create(connection, name, display, passwordHash, role);
+                } catch (SQLException exception) {
+                    if (exception.getErrorCode() == 1062) {
+                        throw new RuleViolation("该账号已被注册。");
                     }
-                    activities.addOrganizer(connection, clubId, userId);
+                    throw exception;
+                }
+                if (role == Role.ORGANIZER) {
+                    registerOrganizer(connection, userId, club);
                 }
                 connection.commit();
-                return users.find(name).orElseThrow().user();
+                return new User(userId, display, role);
             } catch (SQLException | RuntimeException exception) {
-                connection.rollback();
-                if (exception instanceof SQLException sql && isDuplicate(sql)) {
-                    throw new RuleViolation("该账号已被注册。");
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
                 }
                 throw exception;
             }
         }
     }
 
-    private long insertUser(Connection connection, String username, String displayName, String passwordHash,
-                            Models.Role role) throws SQLException {
-        try (var insert = connection.prepareStatement("""
-                INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, ?)
-                """, java.sql.Statement.RETURN_GENERATED_KEYS)) {
-            insert.setString(1, username);
-            insert.setString(2, displayName);
-            insert.setString(3, passwordHash);
-            insert.setString(4, role.name());
-            insert.executeUpdate();
-            try (var keys = insert.getGeneratedKeys()) {
-                if (keys.next()) {
-                    return keys.getLong(1);
-                }
-                throw new SQLException("Missing generated user ID");
+    private void registerOrganizer(Connection connection, long userId, ClubChoice club) throws SQLException {
+        if (club.clubId() != null) {
+            if (!activities.requestAccess(connection, club.clubId(), userId)) {
+                throw new RuleViolation("社团不存在，请重新选择。");
             }
+            return;
         }
+        long clubId;
+        try {
+            clubId = activities.createClub(connection, club.newClubName().strip(), userId);
+        } catch (SQLException exception) {
+            if (exception.getErrorCode() == 1062) {
+                throw new RuleViolation("该社团名称已存在，请改名或申请加入已有社团。");
+            }
+            throw exception;
+        }
+        activities.addOrganizer(connection, clubId, userId);
     }
 
-    private static boolean isDuplicate(SQLException exception) {
-        return exception.getErrorCode() == 1062 || exception.getSQLState() != null
-                && exception.getSQLState().startsWith("23");
+    // Swing 标签和下拉列表会将特定前缀的内容解释为 HTML。
+    private static void checkPlainText(String value) {
+        if (value.regionMatches(true, 0, "<html>", 0, 6) || value.chars().anyMatch(Character::isISOControl)) {
+            throw new RuleViolation("账号、姓名和社团名称须为单行纯文本。");
+        }
     }
 
     private static String hash(char[] password) {

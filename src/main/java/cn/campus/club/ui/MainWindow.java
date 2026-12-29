@@ -41,7 +41,12 @@ public final class MainWindow extends JFrame {
     private final RegistrationService registrations;
     private final Clock clock;
     private final JPanel body = new JPanel(new BorderLayout());
-    private final JLabel session = new JLabel();
+    private final JLabel session = new JLabel() {
+        @Override public Dimension getPreferredSize() {
+            var size = super.getPreferredSize();
+            return new Dimension(Math.min(size.width, 360), size.height);
+        }
+    };
     private final JLabel message = Ui.note("请登录");
     private final JButton logout = Ui.button("退出登录", false);
     private boolean busy;
@@ -105,7 +110,6 @@ public final class MainWindow extends JFrame {
         var roleRender = new javax.swing.DefaultListCellRenderer();
         roleRender.setHorizontalAlignment(JLabel.CENTER);
         role.setRenderer(roleRender);
-        role.getAccessibleContext().setAccessibleName("登录身份");
         var account = new JTextField(22);
         var password = new JPasswordField(22);
         var login = Ui.button("登录", true);
@@ -114,7 +118,7 @@ public final class MainWindow extends JFrame {
         addLoginField(form, "身份", role, 1);
         addLoginField(form, "账号", account, 3);
         addLoginField(form, "密码", password, 5);
-        var buttons = new JPanel(new java.awt.GridLayout(1, 2, 10, 0));
+        var buttons = new JPanel(new GridLayout(1, 2, 10, 0));
         buttons.setOpaque(false);
         buttons.add(login);
         buttons.add(register);
@@ -124,7 +128,16 @@ public final class MainWindow extends JFrame {
         page.add(card, BorderLayout.CENTER);
         register.addActionListener(event -> {
             if (!busy) {
-                new RegisterDialog(this, auth).setVisible(true);
+                var dialog = new RegisterDialog(this, auth);
+                dialog.setVisible(true);
+                var result = dialog.result();
+                if (result != null) {
+                    role.setSelectedIndex(result.role() == Role.STUDENT ? 0 : 1);
+                    account.setText(result.username());
+                    password.setText("");
+                    setMessage(result.message(), false);
+                    password.requestFocusInWindow();
+                }
             }
         });
         login.addActionListener(event -> {
@@ -142,11 +155,7 @@ public final class MainWindow extends JFrame {
             password.setText("");
             run("正在登录…", () -> {
                 try {
-                    User user = auth.login(username, secret);
-                    if (user.role() != selectedRole) {
-                        throw new RuleViolation("该账号不属于所选的登录身份。");
-                    }
-                    return user;
+                    return auth.login(username, secret, selectedRole);
                 } finally {
                     Arrays.fill(secret, '\0');
                 }
@@ -203,8 +212,8 @@ public final class MainWindow extends JFrame {
     }
 
     void setMessage(String text, boolean error) {
-        message.setForeground(error ? new Color(156, 44, 39) : Ui.MUTED);
-        message.setText(text);
+        message.setForeground(error ? Ui.ERROR : Ui.MUTED);
+        message.setText(text.isEmpty() ? " " : text);
     }
 
     boolean busy() {
