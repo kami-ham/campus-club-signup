@@ -4,6 +4,7 @@ import cn.campus.club.db.ActivityDao;
 import cn.campus.club.model.Models.Activity;
 import cn.campus.club.model.Models.Club;
 import cn.campus.club.model.Models.NewActivity;
+import cn.campus.club.model.Models.OrganizerRequest;
 import cn.campus.club.model.Models.Role;
 import cn.campus.club.model.Models.User;
 import java.sql.SQLException;
@@ -25,6 +26,18 @@ public record ActivityService(ActivityDao activities, Clock clock) {
     public List<Club> clubs(User actor) throws SQLException {
         requireRole(actor, Role.ORGANIZER);
         return activities.clubsManagedBy(actor.id());
+    }
+
+    public List<OrganizerRequest> pendingRequests(User actor) throws SQLException {
+        requireRole(actor, Role.ORGANIZER);
+        return activities.pendingRequests(actor.id());
+    }
+
+    public void review(User actor, OrganizerRequest request, boolean approve) throws SQLException {
+        requireRole(actor, Role.ORGANIZER);
+        if (!activities.reviewRequest(actor.id(), request.clubId(), request.applicantId(), approve)) {
+            throw new RuleViolation("无权审核该申请，或申请已处理。");
+        }
     }
 
     public long publish(User actor, NewActivity form) throws SQLException {

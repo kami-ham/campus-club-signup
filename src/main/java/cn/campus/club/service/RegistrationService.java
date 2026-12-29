@@ -59,7 +59,7 @@ public record RegistrationService(Database database, ActivityDao activities, Reg
     public void checkIn(User organizer, long activityId, long registrationId) throws SQLException {
         requireRole(organizer, Role.ORGANIZER);
         withActivity(activityId, (connection, activity, now) -> {
-            if (activity.organizerId() != organizer.id()) {
+            if (!activities.isOrganizer(connection, activity.clubId(), organizer.id())) {
                 throw new RuleViolation("无权为该活动签到。");
             }
             if (now.isBefore(activity.start())) {

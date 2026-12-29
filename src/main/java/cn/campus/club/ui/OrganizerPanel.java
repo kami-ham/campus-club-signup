@@ -1,6 +1,7 @@
 package cn.campus.club.ui;
 
 import cn.campus.club.model.Models.Activity;
+import cn.campus.club.model.Models.OrganizerRequest;
 import cn.campus.club.model.Models.Registration;
 import cn.campus.club.model.Models.Status;
 import cn.campus.club.model.Models.User;
@@ -12,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSplitPane;
 
@@ -52,13 +54,14 @@ final class OrganizerPanel extends JPanel {
                 new RecordTable.Column<>("正式报名", Integer.class, Activity::confirmed),
                 new RecordTable.Column<>("候补", Integer.class, Activity::waiting),
                 new RecordTable.Column<>("实到", Integer.class, Activity::checkedIn)));
-        catalog.getColumnModel().getColumn(0).setPreferredWidth(205);
-        catalog.getColumnModel().getColumn(2).setPreferredWidth(160);
-        for (int column = 4; column < 8; column++) {
-            catalog.getColumnModel().getColumn(column).setPreferredWidth(75);
+        int[] widths = {165, 105, 150, 100, 60, 100, 60, 60};
+        for (int column = 0; column < widths.length; column++) {
+            catalog.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
         }
         var publish = Ui.button("发布活动", true);
         publish.addActionListener(event -> publish());
+        var requests = Ui.button("负责人申请", false);
+        requests.addActionListener(event -> reviewRequests());
         var refresh = Ui.button("刷新", false);
         refresh.addActionListener(event -> refresh(selectedActivityId(), "活动和名单已刷新。"));
         showRoster.addActionListener(event -> refresh(selectedActivityId(), "已读取活动名单。"));
@@ -70,7 +73,7 @@ final class OrganizerPanel extends JPanel {
 
         var top = new JPanel(new BorderLayout(0, 8));
         top.setOpaque(false);
-        top.add(Ui.toolbar("活动管理", Ui.actions(refresh, showRoster, publish)), BorderLayout.NORTH);
+        top.add(Ui.toolbar("活动管理", Ui.actions(refresh, requests, showRoster, publish)), BorderLayout.NORTH);
         top.add(Ui.scroll(catalog), BorderLayout.CENTER);
         var bottom = new JPanel(new BorderLayout(0, 8));
         bottom.setOpaque(false);
@@ -135,6 +138,34 @@ final class OrganizerPanel extends JPanel {
     private long selectedActivityId() {
         var selected = catalog.selected();
         return selected == null ? 0 : selected.id();
+    }
+
+    private void reviewRequests() {
+        window.run("正在读取申请…", () -> activities.pendingRequests(organizer), requests -> {
+            if (requests.isEmpty()) {
+                window.setMessage("没有需要你审核的负责人申请。", false);
+                return;
+            }
+            window.setMessage("请核实申请人的账号和身份。", false);
+            var request = (OrganizerRequest) JOptionPane.showInputDialog(window, "请选择要审核的申请",
+                    "负责人申请", JOptionPane.PLAIN_MESSAGE, null, requests.toArray(), requests.get(0));
+            if (request == null) {
+                return;
+            }
+            String[] options = {"同意", "拒绝", "取消"};
+            int decision = JOptionPane.showOptionDialog(window,
+                    new Object[]{"社团　" + request.clubName(), "账号　" + request.username(),
+                            "姓名　" + request.displayName(), "同意后，该账号可发布活动、查看名单和签到。请先核实申请人身份。"},
+                    "确认审核", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[2]);
+            if (decision == 0 || decision == 1) {
+                window.run("正在处理申请…", () -> {
+                    activities.review(organizer, request, decision == 0);
+                    return decision == 0 ? "已同意申请。" : "已拒绝申请。";
+                }, message -> window.setMessage(message, false));
+            } else {
+                window.setMessage("已取消审核。", false);
+            }
+        });
     }
 
     private void publish() {

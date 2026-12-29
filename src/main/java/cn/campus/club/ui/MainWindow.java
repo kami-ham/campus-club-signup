@@ -27,6 +27,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -43,7 +44,12 @@ public final class MainWindow extends JFrame {
     private final RegistrationService registrations;
     private final Clock clock;
     private final JPanel body = new JPanel(new BorderLayout());
-    private final JLabel session = new JLabel();
+    private final JLabel session = new JLabel() {
+        @Override public Dimension getPreferredSize() {
+            var size = super.getPreferredSize();
+            return new Dimension(Math.min(size.width, 360), size.height);
+        }
+    };
     private final JLabel message = Ui.note("");
     private final JButton logout = Ui.button("退出登录", false);
     private boolean busy;
@@ -112,16 +118,40 @@ public final class MainWindow extends JFrame {
         form.setOpaque(false);
         var title = Ui.heading("账号登录");
         title.setFont(title.getFont().deriveFont(32f));
+        var role = new JComboBox<>(new String[]{"学生", "负责人"});
+        var roleRender = new javax.swing.DefaultListCellRenderer();
+        roleRender.setHorizontalAlignment(JLabel.CENTER);
+        role.setRenderer(roleRender);
         var account = new JTextField(22);
         var password = new JPasswordField(22);
         var login = Ui.button("登录", true);
+        var register = Ui.button("注册账号", false);
         form.add(title, formCell(0, 11, 16));
-        addLoginField(form, "账号", account, 1);
-        addLoginField(form, "密码", password, 3);
-        form.add(login, formCell(5, 12, 0));
+        addLoginField(form, "身份", role, 1);
+        addLoginField(form, "账号", account, 3);
+        addLoginField(form, "密码", password, 5);
+        var buttons = new JPanel(new GridLayout(1, 2, 10, 0));
+        buttons.setOpaque(false);
+        buttons.add(login);
+        buttons.add(register);
+        form.add(buttons, formCell(7, 12, 0));
         loginSide.add(form);
         card.add(loginSide);
         page.add(card, BorderLayout.CENTER);
+        register.addActionListener(event -> {
+            if (!busy) {
+                var dialog = new RegisterDialog(this, auth);
+                dialog.setVisible(true);
+                var result = dialog.result();
+                if (result != null) {
+                    role.setSelectedIndex(result.role() == Role.STUDENT ? 0 : 1);
+                    account.setText(result.username());
+                    password.setText("");
+                    setMessage(result.message(), false);
+                    password.requestFocusInWindow();
+                }
+            }
+        });
         login.addActionListener(event -> {
             if (busy) {
                 return;
@@ -133,10 +163,11 @@ public final class MainWindow extends JFrame {
                 setMessage("请同时填写账号和密码。", true);
                 return;
             }
+            Role selectedRole = role.getSelectedIndex() == 0 ? Role.STUDENT : Role.ORGANIZER;
             password.setText("");
             run("正在登录…", () -> {
                 try {
-                    return auth.login(username, secret);
+                    return auth.login(username, secret, selectedRole);
                 } finally {
                     Arrays.fill(secret, '\0');
                 }
@@ -157,12 +188,14 @@ public final class MainWindow extends JFrame {
         return constraints;
     }
 
-    private static void addLoginField(JPanel form, String text, JTextField field, int row) {
+    private static void addLoginField(JPanel form, String text, javax.swing.JComponent field, int row) {
         var label = new JLabel(text);
         label.setForeground(Ui.INK);
         label.setLabelFor(field);
         field.getAccessibleContext().setAccessibleName(text);
-        Ui.styleField(field);
+        if (field instanceof JTextField textField) {
+            Ui.styleField(textField);
+        }
         form.add(label, formCell(row, 0, 5));
         form.add(field, formCell(row + 1, 0, 12));
     }
@@ -192,7 +225,7 @@ public final class MainWindow extends JFrame {
 
     void setMessage(String text, boolean error) {
         message.setForeground(error ? Ui.ERROR : Ui.MUTED);
-        message.setText(text);
+        message.setText(text.isEmpty() ? " " : text);
     }
 
     boolean busy() {

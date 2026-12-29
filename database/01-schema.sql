@@ -16,6 +16,28 @@ CREATE TABLE IF NOT EXISTS clubs (
     FOREIGN KEY (organizer_id) REFERENCES users(id)
 ) ENGINE = InnoDB;
 
+CREATE TABLE IF NOT EXISTS club_organizers (
+    club_id BIGINT NOT NULL,
+    organizer_id BIGINT NOT NULL,
+    PRIMARY KEY (club_id, organizer_id),
+    FOREIGN KEY (club_id) REFERENCES clubs(id),
+    FOREIGN KEY (organizer_id) REFERENCES users(id)
+) ENGINE = InnoDB;
+
+-- 升级旧库时保留原负责人的权限，不依赖导入演示数据。
+INSERT INTO club_organizers (club_id, organizer_id)
+SELECT id, organizer_id FROM clubs
+ON DUPLICATE KEY UPDATE club_id = club_organizers.club_id;
+
+CREATE TABLE IF NOT EXISTS club_organizer_requests (
+    club_id BIGINT NOT NULL,
+    applicant_id BIGINT NOT NULL,
+    status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+    PRIMARY KEY (club_id, applicant_id),
+    FOREIGN KEY (club_id) REFERENCES clubs(id),
+    FOREIGN KEY (applicant_id) REFERENCES users(id)
+) ENGINE = InnoDB;
+
 CREATE TABLE IF NOT EXISTS activities (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     club_id BIGINT NOT NULL,
